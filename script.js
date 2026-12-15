@@ -89,10 +89,14 @@
     again.addEventListener('click', () => {
       if (state.history.length > 1) step(state.history[state.history.length - 1]);
     });
-    $(`${id}-clear`).addEventListener('click', () => {
-      input.value = '';
+    function reset() {
       state.history = [];
       render();
+    }
+    input.addEventListener('input', reset);
+    $(`${id}-clear`).addEventListener('click', () => {
+      input.value = '';
+      reset();
       input.focus();
     });
     input.addEventListener('keydown', (e) => {
@@ -100,13 +104,7 @@
     });
     renders.push(render);
     render();
-    // 設定を変えたときに、前の結果を消す
-    return {
-      reset() {
-        state.history = [];
-        render();
-      }
-    };
+    return { reset };
   }
 
   // Atbash の変換表（26組）。直前の変換で使った文字を強調する
@@ -419,12 +417,14 @@
     order.result = order.error ? null : { ...C.orderOf(C.orderTransform(kind, k), text), kind, cards: C.codePoints(text).length };
     renderOrder();
   });
-  // 変換の種類を変えたら、前の結果を消す
-  orderKind.addEventListener('change', () => {
+  function resetOrder() {
     order.result = null;
     order.error = null;
     renderOrder();
-  });
+  }
+  orderKind.addEventListener('change', resetOrder);
+  $('order-input').addEventListener('input', resetOrder);
+  $('order-k').addEventListener('input', resetOrder);
   $('order-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.isComposing) $('order-run').click();
   });
@@ -504,11 +504,15 @@
     if (not.history.length > 1) not.history.push(C.bitNot(not.history[not.history.length - 1]));
     renderNot();
   });
-  $('not-clear').addEventListener('click', () => {
-    $('not-input').value = '';
+  function resetNot() {
     not.history = [];
     not.error = null;
     renderNot();
+  }
+  $('not-input').addEventListener('input', resetNot);
+  $('not-clear').addEventListener('click', () => {
+    $('not-input').value = '';
+    resetNot();
   });
   // 入力の種類を変えたら、読める値は新しい表記へ直し、前の結果は消す（古い結果を残さない）
   $('not-mode').addEventListener('change', (e) => {
@@ -519,9 +523,7 @@
       const glyph = C.byteGlyph(r.value);
       input.value = e.target.value === 'byte' ? String(r.value) : glyph.startsWith('U+') ? '' : glyph;
     }
-    not.history = [];
-    not.error = null;
-    renderNot();
+    resetNot();
   });
   $('not-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.isComposing) $('not-run').click();
@@ -559,7 +561,8 @@
     renderXor();
   });
   $('xor-again').addEventListener('click', () => {
-    if (xor.c1) xor.back = new TextDecoder().decode(C.xorBytes(xor.c1, xor.key));
+    // 先頭の U+FEFF も入力した文字として復元する。
+    if (xor.c1) xor.back = new TextDecoder('utf-8', { ignoreBOM: true }).decode(C.xorBytes(xor.c1, xor.key));
     renderXor();
   });
   $('xor-two').addEventListener('click', () => {
