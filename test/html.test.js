@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import { read, load } from './load.js';
 
 const html = read('index.html');
@@ -112,4 +113,72 @@ test('Hill の生成器に書いた個数（可逆な2×2行列と、そのう�
   const vars = parseVars(html.match(/data-i18n="hill.count" data-i18n-vars="([^"]+)"/)[1]);
   const { invertible, involutory } = C.hill2Census();
   assert.deepEqual(vars, { invertible: invertible.toLocaleString('en-US'), involutory: involutory.length.toLocaleString('en-US') });
+});
+
+// 実際のイベントハンドラーに入力と押下を渡し、言語切替での再描画も確認する。
+function screen() {
+  const element = () => ({
+    value: '', textContent: '', dataset: {}, children: [], classList: { add() {}, remove() {}, toggle() {} },
+    append(...nodes) { this.children.push(...nodes); },
+    replaceChildren(...nodes) { this.children = nodes; },
+    addEventListener(type, callback) { this[type] = callback; },
+    edit(value) { this.value = value; this.input?.(); }
+  });
+  const fields = Object.fromEntries([...ids].map((id) => [id, element()]));
+  const get = (id) => fields[id];
+  vm.runInNewContext(read('script.js'), {
+    document: { getElementById: get, querySelectorAll: () => [], createElement: element },
+    InvolutionCore: load('js/involution-core.js').InvolutionCore, InvolutionMessages: { t: (key) => key },
+    InvolutionI18n: { init() {}, applyStaticText() {}, set() {} }, InvolutionTheme: { refresh() {} },
+    location: { href: 'https://example.invalid/' }, URL, crypto, TextDecoder
+  });
+  return get;
+}
+
+test('文字列を編集すると再変換と前の結果を解除し、言語を変えても復活しない', () => {
+  const get = screen();
+  for (const id of ['atbash', 'rot13', 'rot47', 'reverse', 'pairs', 'enigma']) {
+    get(id + '-input').value = 'ABCD';
+    get(id + '-run').click();
+    assert.ok(get(id + '-result').textContent);
+    get(id + '-input').edit('EFGH');
+    get('btn-lang').click();
+    assert.equal(get(id + '-result').textContent, '', id);
+    assert.equal(get(id + '-again').disabled, true, id);
+  }
+});
+
+test('位数の入力、ずらし幅、ビット反転の入力を直すと前の結果とエラーが消える', () => {
+  const get = screen();
+  get('order-kind').value = 'caesar';
+  get('order-input').value = 'A';
+  get('order-k').value = '13';
+  get('order-run').click();
+  assert.ok(get('order-states').children.length);
+  get('order-input').edit('B');
+  assert.equal(get('order-states').children.length, 0);
+  get('order-k').edit('0');
+  get('order-run').click();
+  assert.equal(get('order-error').hidden, false);
+  get('order-k').edit('1');
+  assert.equal(get('order-error').hidden, true);
+  get('not-mode').value = 'byte';
+  get('not-input').value = '12';
+  get('not-run').click();
+  assert.ok(get('not-display').children.length);
+  get('not-input').edit('300');
+  assert.equal(get('not-display').children.length, 0);
+  assert.equal(get('not-again').disabled, true);
+  get('not-run').click();
+  assert.equal(get('not-error').hidden, false);
+  get('not-input').edit('20');
+  assert.equal(get('not-error').hidden, true);
+});
+
+test('XORで元の文字列に戻すとき、先頭のU+FEFFを失わない', () => {
+  const get = screen();
+  get('xor-p1').value = '\ufeffABC🙂';
+  get('xor-run').click();
+  get('xor-again').click();
+  assert.equal(get('xor-plain').textContent, get('xor-p1').value);
 });
